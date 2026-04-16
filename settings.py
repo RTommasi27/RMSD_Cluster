@@ -1,0 +1,60 @@
+"""Persistent user settings for ClusterPy (recent paths, etc.)."""
+
+import json
+from pathlib import Path
+
+_SETTINGS_DIR = Path.home() / ".clusterpy"
+_SETTINGS_FILE = _SETTINGS_DIR / "settings.json"
+_MAX_RECENT = 5
+
+
+def _load() -> dict:
+    try:
+        return json.loads(_SETTINGS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _save(data: dict) -> None:
+    try:
+        _SETTINGS_DIR.mkdir(parents=True, exist_ok=True)
+        _SETTINGS_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except Exception:
+        pass  # never crash the GUI over settings I/O
+
+
+def _add_to_recent(key: str, path: str) -> None:
+    path = str(Path(path))  # normalize separators
+    data = _load()
+    recent: list = data.get(key, [])
+    if path in recent:
+        recent.remove(path)
+    recent.insert(0, path)
+    data[key] = recent[:_MAX_RECENT]
+    _save(data)
+
+
+def get_recent(key: str) -> list:
+    return [p for p in _load().get(key, []) if Path(p).exists()]
+
+
+# --- Public API ---
+
+def add_recent_input_dir(path: str) -> None:
+    """Record a directory used when browsing for input files."""
+    _add_to_recent("input_dirs", path)
+
+
+def add_recent_output_dir(path: str) -> None:
+    """Record a directory used as the output location."""
+    _add_to_recent("output_dirs", path)
+
+
+def get_recent_input_dirs() -> list:
+    """Return up to 5 recent input directories, most-recent first."""
+    return get_recent("input_dirs")
+
+
+def get_recent_output_dirs() -> list:
+    """Return up to 5 recent output directories, most-recent first."""
+    return get_recent("output_dirs")
