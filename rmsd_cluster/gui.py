@@ -1,8 +1,8 @@
 """
-gui.py - CustomTkinter GUI for ClusterPy.
+gui.py - CustomTkinter GUI for RMSD_Cluster.
 
 A modern, dark-themed graphical interface that exposes the full
-ClusterPy pipeline:
+RMSD_Cluster pipeline:
 
   - File selection (PSF, DCD, cached matrix)
   - Atom selection & alignment options
@@ -56,25 +56,27 @@ class QueueHandler(logging.Handler):
 # Main application window
 # ===================================================================
 
-class ClusterPyApp(ctk.CTk):
+class RMSDClusterApp(ctk.CTk):
     """Top-level GUI window."""
-
-    # Preferred size — clamped to available screen at launch
-    WIDTH = 1250
-    HEIGHT = 1040
 
     def __init__(self):
         super().__init__()
-        self.title("ClusterPy — MD Trajectory Clustering")
+        self.title("RMSD_Cluster — MD Trajectory Clustering")
+
+        # Compute scale factor from screen resolution before building any widgets
         self.update_idletasks()
-        sw = self.winfo_screenwidth()
-        sh = self.winfo_screenheight()
-        w = min(self.WIDTH, sw - 80)
-        h = min(self.HEIGHT, sh - 80)
-        x = (sw - w) // 2
-        y = max(0, (sh - h) // 2)
-        self.geometry(f"{w}x{h}+{x}+{y}")
+        _sw = self.winfo_screenwidth()
+        _sh = self.winfo_screenheight()
+        _wh = int(_sh * 0.9)
+        _ww = min(_sw - 80, int(_wh * 1.45))
+        self._scale = min(0.95, max(0.65, (_wh - 56) / 1000))
+        self._default_geo = f"{_ww}x{_wh}+{(_sw - _ww) // 2}+{max(0, (_sh - _wh) // 2)}"
+
+        self._apply_geometry()
         self.minsize(780, 560)
+
+        self._geo_save_id = None  # debounce token for geometry saves
+        self.bind("<Configure>", self._on_configure)
 
         # State
         self._running = False
@@ -111,25 +113,72 @@ class ClusterPyApp(ctk.CTk):
         self._poll_log_queue()
 
     # ---------------------------------------------------------------
+    # Scale helpers
+    # ---------------------------------------------------------------
+    def _fs(self, base: int) -> int:
+        """Scale a font size."""
+        return max(8, round(base * self._scale))
+
+    def _pd(self, base: int) -> int:
+        """Scale a padding value."""
+        return max(0, round(base * self._scale))
+
+    def _ht(self, base: int) -> int:
+        """Scale a widget height."""
+        return max(10, round(base * self._scale))
+
+    def _apply_geometry(self):
+        """Apply saved geometry, or centre the computed default size on screen."""
+        sw = self.winfo_screenwidth()
+        sh = self.winfo_screenheight()
+        saved = settings.get_window_geometry()
+        if saved:
+            try:
+                size, pos = saved.split("+", 1)
+                ww, wh = (int(v) for v in size.split("x"))
+                wx, wy = (int(v) for v in pos.split("+"))
+                wx = max(0, min(wx, sw - 100))
+                wy = max(0, min(wy, sh - 100))
+                ww = max(780, min(ww, sw))
+                wh = max(560, min(wh, sh))
+                self.geometry(f"{ww}x{wh}+{wx}+{wy}")
+                return
+            except Exception:
+                pass
+        self.geometry(self._default_geo)
+
+    def _on_configure(self, event):
+        """Debounce geometry saves so we only write after the user stops resizing."""
+        if event.widget is not self:
+            return
+        if self._geo_save_id is not None:
+            self.after_cancel(self._geo_save_id)
+        self._geo_save_id = self.after(500, self._save_geometry)
+
+    def _save_geometry(self):
+        self._geo_save_id = None
+        settings.save_window_geometry(self.geometry())
+
+    # ---------------------------------------------------------------
     # Sidebar (navigation)
     # ---------------------------------------------------------------
     def _build_sidebar(self):
-        self.sidebar = ctk.CTkFrame(self, width=180, corner_radius=0)
+        self.sidebar = ctk.CTkFrame(self, width=self._ht(180), corner_radius=0)
         self.sidebar.grid(row=0, column=0, sticky="nswe")
         self.sidebar.grid_rowconfigure(6, weight=1)
 
         logo = ctk.CTkLabel(
-            self.sidebar, text="ClusterPy",
-            font=ctk.CTkFont(size=22, weight="bold"),
+            self.sidebar, text="RMSD_Cluster",
+            font=ctk.CTkFont(size=self._fs(22), weight="bold"),
         )
-        logo.grid(row=0, column=0, padx=20, pady=(20, 4))
+        logo.grid(row=0, column=0, padx=self._pd(20), pady=(self._pd(16), self._pd(4)))
 
         subtitle = ctk.CTkLabel(
             self.sidebar, text="MD Clustering GUI",
-            font=ctk.CTkFont(size=12),
+            font=ctk.CTkFont(size=self._fs(12)),
             text_color="gray60",
         )
-        subtitle.grid(row=1, column=0, padx=20, pady=(0, 20))
+        subtitle.grid(row=1, column=0, padx=self._pd(20), pady=(0, self._pd(16)))
 
         # Nav buttons — consolidated to 3 tabs
         self._nav_buttons = {}
@@ -140,55 +189,57 @@ class ClusterPyApp(ctk.CTk):
         ]
         for i, (label, key) in enumerate(tabs):
             btn = ctk.CTkButton(
-                self.sidebar, text=label, height=36,
+                self.sidebar, text=label, height=self._ht(36),
+                font=ctk.CTkFont(size=self._fs(13)),
                 command=lambda k=key: self._show_tab(k),
                 fg_color="transparent",
                 text_color=("gray10", "gray90"),
                 hover_color=("gray70", "gray30"),
                 anchor="w",
             )
-            btn.grid(row=i + 2, column=0, padx=10, pady=2, sticky="ew")
+            btn.grid(row=i + 2, column=0, padx=self._pd(10), pady=self._pd(2), sticky="ew")
             self._nav_buttons[key] = btn
 
         # Run / Stop button at the bottom
         self.run_btn = ctk.CTkButton(
-            self.sidebar, text="▶  Run Pipeline", height=42,
-            font=ctk.CTkFont(size=14, weight="bold"),
+            self.sidebar, text="▶  Run Pipeline", height=self._ht(42),
+            font=ctk.CTkFont(size=self._fs(14), weight="bold"),
             fg_color=("#2fa572", "#2fa572"),
             hover_color=("#248a5e", "#248a5e"),
             command=self._on_run,
         )
-        self.run_btn.grid(row=7, column=0, padx=14, pady=(4, 8), sticky="ew")
+        self.run_btn.grid(row=7, column=0, padx=self._pd(14), pady=(self._pd(4), self._pd(8)), sticky="ew")
 
         # Appearance toggle
         self.appearance = ctk.CTkOptionMenu(
             self.sidebar,
             values=["Dark", "Light", "System"],
+            font=ctk.CTkFont(size=self._fs(12)),
             command=lambda v: ctk.set_appearance_mode(v.lower()),
         )
-        self.appearance.grid(row=8, column=0, padx=14, pady=(0, 14), sticky="ew")
+        self.appearance.grid(row=8, column=0, padx=self._pd(14), pady=(0, self._pd(14)), sticky="ew")
 
     # ---------------------------------------------------------------
     # Status bar (bottom of window, outside tabs)
     # ---------------------------------------------------------------
     def _build_status_bar(self):
-        self._status_bar = ctk.CTkFrame(self, height=36, corner_radius=0)
+        self._status_bar = ctk.CTkFrame(self, height=self._ht(36), corner_radius=0)
         self._status_bar.grid(row=1, column=0, columnspan=2, sticky="ew")
         self._status_bar.grid_columnconfigure(1, weight=1)
 
         self._status_label = ctk.CTkLabel(
             self._status_bar, text="Ready",
-            font=ctk.CTkFont(size=12),
+            font=ctk.CTkFont(size=self._fs(12)),
             text_color="gray60",
             width=280, anchor="w",
         )
-        self._status_label.grid(row=0, column=0, padx=(12, 8), pady=6)
+        self._status_label.grid(row=0, column=0, padx=(self._pd(12), self._pd(8)), pady=self._pd(6))
 
         self._status_progress = ctk.CTkProgressBar(
             self._status_bar, mode="determinate",
         )
         self._status_progress.set(0)
-        self._status_progress.grid(row=0, column=1, padx=(0, 12), pady=8, sticky="ew")
+        self._status_progress.grid(row=0, column=1, padx=(0, self._pd(12)), pady=self._pd(8), sticky="ew")
 
     def _update_status_bar(self, step: str, fraction: float):
         """Update the global status bar. Must be called from the main thread."""
@@ -200,7 +251,7 @@ class ClusterPyApp(ctk.CTk):
     # ---------------------------------------------------------------
     def _build_content(self):
         self.content = ctk.CTkFrame(self, corner_radius=8)
-        self.content.grid(row=0, column=1, padx=10, pady=10, sticky="nswe")
+        self.content.grid(row=0, column=1, padx=self._pd(10), pady=self._pd(10), sticky="nswe")
         self.content.grid_columnconfigure(0, weight=1)
         self.content.grid_rowconfigure(0, weight=1)
 
@@ -214,7 +265,7 @@ class ClusterPyApp(ctk.CTk):
     def _show_tab(self, key: str):
         for k, frame in self._tabs.items():
             frame.grid_forget()
-        self._tabs[key].grid(row=0, column=0, sticky="nswe", padx=6, pady=6)
+        self._tabs[key].grid(row=0, column=0, sticky="nswe", padx=self._pd(6), pady=self._pd(6))
         # Highlight active nav button
         for k, btn in self._nav_buttons.items():
             if k == key:
@@ -226,198 +277,221 @@ class ClusterPyApp(ctk.CTk):
     # TAB: Setup (Input + Parameters + Output — all in one)
     # ===============================================================
     def _build_setup_tab(self):
-        frame = ctk.CTkScrollableFrame(self.content)
+        # Plain CTkFrame (not scrollable) — scaled content fits without scrolling
+        frame = ctk.CTkFrame(self.content)
         self._tabs["setup"] = frame
         frame.grid_columnconfigure(1, weight=1)
+
+        py0 = (self._pd(10), self._pd(2))   # section-header vertical padding
+        py1 = (self._pd(5), self._pd(2))    # first row after header
+        py  = self._pd(2)                   # regular row padding
+        px  = self._pd(8)
+        bw  = self._ht(90)                  # browse button width
+        rw  = self._ht(80)                  # recent button width
+
+        lf  = ctk.CTkFont(size=self._fs(12))
+        sf  = ctk.CTkFont(size=self._fs(14), weight="bold")
 
         # -----------------------------------------------------------
         # Section: Topology & Trajectory
         # -----------------------------------------------------------
-        _section_label(frame, "Topology & Trajectory", row=0)
+        self._section_label(frame, "Topology & Trajectory", row=0, font=sf)
 
-        ctk.CTkLabel(frame, text="PSF file:").grid(row=1, column=0, sticky="w", padx=8, pady=(6, 2))
+        ctk.CTkLabel(frame, text="PSF file:", font=lf).grid(
+            row=1, column=0, sticky="w", padx=px, pady=py1)
         self.psf_var = ctk.StringVar()
-        ctk.CTkEntry(frame, textvariable=self.psf_var,
+        ctk.CTkEntry(frame, textvariable=self.psf_var, font=lf,
                      placeholder_text="path/to/system.psf").grid(
-            row=1, column=1, padx=4, pady=(6, 2), sticky="ew")
-        ctk.CTkButton(frame, text="Browse…", width=90,
-                      command=self._browse_psf).grid(row=1, column=2, padx=4, pady=(6, 2))
+            row=1, column=1, padx=self._pd(4), pady=py1, sticky="ew")
+        ctk.CTkButton(frame, text="Browse…", width=bw, font=lf,
+                      command=self._browse_psf).grid(row=1, column=2, padx=self._pd(4), pady=py1)
         self._psf_recent_btn = ctk.CTkButton(
-            frame, text="Recent ▾", width=80,
+            frame, text="Recent ▾", width=rw, font=lf,
             fg_color="transparent", border_color=("gray60", "gray50"), border_width=1,
             command=lambda: self._show_recent_input_menu(self._psf_recent_btn, self.psf_var),
         )
-        self._psf_recent_btn.grid(row=1, column=3, padx=(0, 4), pady=(6, 2))
+        self._psf_recent_btn.grid(row=1, column=3, padx=(0, self._pd(4)), pady=py1)
 
-        ctk.CTkLabel(frame, text="DCD file(s):").grid(row=2, column=0, sticky="w", padx=8, pady=2)
+        ctk.CTkLabel(frame, text="DCD file(s):", font=lf).grid(
+            row=2, column=0, sticky="w", padx=px, pady=py)
         self.dcd_var = ctk.StringVar()
-        ctk.CTkEntry(frame, textvariable=self.dcd_var,
+        ctk.CTkEntry(frame, textvariable=self.dcd_var, font=lf,
                      placeholder_text="traj1.dcd; traj2.dcd; …").grid(
-            row=2, column=1, padx=4, pady=2, sticky="ew")
-        ctk.CTkButton(frame, text="Browse…", width=90,
-                      command=self._browse_dcd).grid(row=2, column=2, padx=4, pady=2)
+            row=2, column=1, padx=self._pd(4), pady=py, sticky="ew")
+        ctk.CTkButton(frame, text="Browse…", width=bw, font=lf,
+                      command=self._browse_dcd).grid(row=2, column=2, padx=self._pd(4), pady=py)
         self._dcd_recent_btn = ctk.CTkButton(
-            frame, text="Recent ▾", width=80,
+            frame, text="Recent ▾", width=rw, font=lf,
             fg_color="transparent", border_color=("gray60", "gray50"), border_width=1,
             command=lambda: self._show_recent_input_menu(self._dcd_recent_btn, self.dcd_var),
         )
-        self._dcd_recent_btn.grid(row=2, column=3, padx=(0, 4), pady=2)
+        self._dcd_recent_btn.grid(row=2, column=3, padx=(0, self._pd(4)), pady=py)
 
         # -----------------------------------------------------------
         # Section: Pre-computed Matrix (optional)
         # -----------------------------------------------------------
-        _section_label(frame, "Pre-computed Matrix (optional)", row=3)
+        self._section_label(frame, "Pre-computed Matrix (optional)", row=3, font=sf)
 
-        ctk.CTkLabel(frame, text="Load matrix:").grid(row=4, column=0, sticky="w", padx=8, pady=2)
+        ctk.CTkLabel(frame, text="Load matrix:", font=lf).grid(
+            row=4, column=0, sticky="w", padx=px, pady=py)
         self.matrix_var = ctk.StringVar()
-        ctk.CTkEntry(frame, textvariable=self.matrix_var,
+        ctk.CTkEntry(frame, textvariable=self.matrix_var, font=lf,
                      placeholder_text="rmsd_matrix.npy (skips trajectory loading)").grid(
-            row=4, column=1, padx=4, pady=2, sticky="ew")
-        ctk.CTkButton(frame, text="Browse…", width=90,
-                      command=self._browse_matrix).grid(row=4, column=2, padx=4, pady=2)
+            row=4, column=1, padx=self._pd(4), pady=py, sticky="ew")
+        ctk.CTkButton(frame, text="Browse…", width=bw, font=lf,
+                      command=self._browse_matrix).grid(row=4, column=2, padx=self._pd(4), pady=py)
 
         # -----------------------------------------------------------
         # Section: Atom Selection & Alignment
         # -----------------------------------------------------------
-        _section_label(frame, "Atom Selection & Alignment", row=5)
+        self._section_label(frame, "Atom Selection & Alignment", row=5, font=sf)
 
-        ctk.CTkLabel(frame, text="Atom selection:").grid(row=6, column=0, sticky="w", padx=8, pady=2)
+        ctk.CTkLabel(frame, text="Atom selection:", font=lf).grid(
+            row=6, column=0, sticky="w", padx=px, pady=py)
         self.atom_sel_var = ctk.StringVar(value="name CA")
         ctk.CTkOptionMenu(
-            frame, variable=self.atom_sel_var, width=260,
+            frame, variable=self.atom_sel_var, width=260, font=lf,
             values=["name CA", "all and not solvent", "backbone", "protein and not name H*", "all"],
-        ).grid(row=6, column=1, padx=4, pady=2, sticky="w")
+        ).grid(row=6, column=1, padx=self._pd(4), pady=py, sticky="w")
 
-        ctk.CTkLabel(frame, text="Stride:").grid(row=7, column=0, sticky="w", padx=8, pady=2)
+        ctk.CTkLabel(frame, text="Stride:", font=lf).grid(
+            row=7, column=0, sticky="w", padx=px, pady=py)
         self.stride_var = ctk.StringVar(value="1")
-        ctk.CTkEntry(frame, textvariable=self.stride_var, width=100).grid(
-            row=7, column=1, padx=4, pady=2, sticky="w")
+        ctk.CTkEntry(frame, textvariable=self.stride_var, width=100, font=lf).grid(
+            row=7, column=1, padx=self._pd(4), pady=py, sticky="w")
 
-        ctk.CTkLabel(frame, text="Reference frame:").grid(row=8, column=0, sticky="w", padx=8, pady=2)
+        ctk.CTkLabel(frame, text="Reference frame:", font=lf).grid(
+            row=8, column=0, sticky="w", padx=px, pady=py)
         self.ref_frame_var = ctk.StringVar(value="0")
-        ctk.CTkEntry(frame, textvariable=self.ref_frame_var, width=100).grid(
-            row=8, column=1, padx=4, pady=2, sticky="w")
+        ctk.CTkEntry(frame, textvariable=self.ref_frame_var, width=100, font=lf).grid(
+            row=8, column=1, padx=self._pd(4), pady=py, sticky="w")
 
-        atom_hint = _hint_label(
+        atom_hint = self._hint_label(
             frame,
             'Tip: "name CA" is fastest and captures backbone fold.  '
             '"backbone" adds N/C/O for more detail.',
         )
-        atom_hint.grid(row=9, column=0, columnspan=4, padx=12, pady=(2, 4), sticky="w")
+        atom_hint.grid(row=9, column=0, columnspan=4, padx=self._pd(12), pady=(py, self._pd(4)), sticky="w")
 
         # -----------------------------------------------------------
         # Section: Clustering
         # -----------------------------------------------------------
-        _section_label(frame, "Clustering", row=10)
+        self._section_label(frame, "Clustering", row=10, font=sf)
 
-        ctk.CTkLabel(frame, text="Method:").grid(row=11, column=0, sticky="w", padx=8, pady=(6, 2))
+        ctk.CTkLabel(frame, text="Method:", font=lf).grid(
+            row=11, column=0, sticky="w", padx=px, pady=py1)
         self.method_var = ctk.StringVar(value="agglomerative")
         ctk.CTkOptionMenu(
-            frame, variable=self.method_var, width=220,
+            frame, variable=self.method_var, width=220, font=lf,
             values=["agglomerative", "dbscan", "kmedoids"],
             command=self._on_method_change,
-        ).grid(row=11, column=1, padx=4, pady=(6, 2), sticky="w")
+        ).grid(row=11, column=1, padx=self._pd(4), pady=py1, sticky="w")
 
         # n_clusters (agglomerative + kmedoids)
-        self.nclust_label = ctk.CTkLabel(frame, text="Number of clusters:")
-        self.nclust_label.grid(row=12, column=0, sticky="w", padx=8, pady=2)
+        self.nclust_label = ctk.CTkLabel(frame, text="Number of clusters:", font=lf)
+        self.nclust_label.grid(row=12, column=0, sticky="w", padx=px, pady=py)
         self.n_clusters_var = ctk.StringVar(value="20")
-        self.nclust_entry = ctk.CTkEntry(frame, textvariable=self.n_clusters_var, width=100)
-        self.nclust_entry.grid(row=12, column=1, padx=4, pady=2, sticky="w")
+        self.nclust_entry = ctk.CTkEntry(frame, textvariable=self.n_clusters_var, width=100, font=lf)
+        self.nclust_entry.grid(row=12, column=1, padx=self._pd(4), pady=py, sticky="w")
 
         # Auto-detect from dendrogram (agglomerative only)
         self.auto_k_var = ctk.BooleanVar(value=True)
         self.auto_k_check = ctk.CTkCheckBox(
             frame,
             text="Auto-detect from dendrogram gap",
+            font=lf,
             variable=self.auto_k_var,
             command=self._on_auto_k_toggle,
         )
-        self.auto_k_check.grid(row=13, column=1, columnspan=2, padx=4, pady=2, sticky="w")
+        self.auto_k_check.grid(row=13, column=1, columnspan=2, padx=self._pd(4), pady=py, sticky="w")
 
         # linkage (agglomerative only)
-        self.linkage_label = ctk.CTkLabel(frame, text="Linkage:")
-        self.linkage_label.grid(row=14, column=0, sticky="w", padx=8, pady=2)
+        self.linkage_label = ctk.CTkLabel(frame, text="Linkage:", font=lf)
+        self.linkage_label.grid(row=14, column=0, sticky="w", padx=px, pady=py)
         self.linkage_var = ctk.StringVar(value="average")
         self.linkage_menu = ctk.CTkOptionMenu(
-            frame, variable=self.linkage_var, width=160,
+            frame, variable=self.linkage_var, width=160, font=lf,
             values=["average", "complete", "single", "weighted"],
         )
-        self.linkage_menu.grid(row=14, column=1, padx=4, pady=2, sticky="w")
+        self.linkage_menu.grid(row=14, column=1, padx=self._pd(4), pady=py, sticky="w")
 
         # eps (dbscan)
-        self.eps_label = ctk.CTkLabel(frame, text="Eps (Å):")
-        self.eps_label.grid(row=15, column=0, sticky="w", padx=8, pady=2)
+        self.eps_label = ctk.CTkLabel(frame, text="Eps (Å):", font=lf)
+        self.eps_label.grid(row=15, column=0, sticky="w", padx=px, pady=py)
         self.eps_var = ctk.StringVar(value="")
-        self.eps_entry = ctk.CTkEntry(frame, textvariable=self.eps_var, width=100,
+        self.eps_entry = ctk.CTkEntry(frame, textvariable=self.eps_var, width=100, font=lf,
                                       placeholder_text="auto")
-        self.eps_entry.grid(row=15, column=1, padx=4, pady=2, sticky="w")
+        self.eps_entry.grid(row=15, column=1, padx=self._pd(4), pady=py, sticky="w")
 
         # min_samples (dbscan)
-        self.minsamp_label = ctk.CTkLabel(frame, text="Min samples:")
-        self.minsamp_label.grid(row=16, column=0, sticky="w", padx=8, pady=2)
+        self.minsamp_label = ctk.CTkLabel(frame, text="Min samples:", font=lf)
+        self.minsamp_label.grid(row=16, column=0, sticky="w", padx=px, pady=py)
         self.min_samples_var = ctk.StringVar(value="10")
-        self.minsamp_entry = ctk.CTkEntry(frame, textvariable=self.min_samples_var, width=100)
-        self.minsamp_entry.grid(row=16, column=1, padx=4, pady=2, sticky="w")
+        self.minsamp_entry = ctk.CTkEntry(frame, textvariable=self.min_samples_var, width=100, font=lf)
+        self.minsamp_entry.grid(row=16, column=1, padx=self._pd(4), pady=py, sticky="w")
 
         # kmedoids restarts
-        self.kmed_label = ctk.CTkLabel(frame, text="K-Medoids restarts:")
-        self.kmed_label.grid(row=17, column=0, sticky="w", padx=8, pady=2)
+        self.kmed_label = ctk.CTkLabel(frame, text="K-Medoids restarts:", font=lf)
+        self.kmed_label.grid(row=17, column=0, sticky="w", padx=px, pady=py)
         self.kmed_restarts_var = ctk.StringVar(value="5")
-        self.kmed_entry = ctk.CTkEntry(frame, textvariable=self.kmed_restarts_var, width=100)
-        self.kmed_entry.grid(row=17, column=1, padx=4, pady=2, sticky="w")
+        self.kmed_entry = ctk.CTkEntry(frame, textvariable=self.kmed_restarts_var, width=100, font=lf)
+        self.kmed_entry.grid(row=17, column=1, padx=self._pd(4), pady=py, sticky="w")
 
         # Method hint
-        self.method_hint = _hint_label(frame, "")
-        self.method_hint.grid(row=18, column=0, columnspan=4, padx=12, pady=(4, 2), sticky="w")
+        self.method_hint = self._hint_label(frame, "")
+        self.method_hint.grid(row=18, column=0, columnspan=4, padx=self._pd(12), pady=(self._pd(4), py), sticky="w")
 
         # -----------------------------------------------------------
         # Section: Parallelisation
         # -----------------------------------------------------------
-        _section_label(frame, "Parallelisation", row=19)
+        self._section_label(frame, "Parallelisation", row=19, font=sf)
 
-        ctk.CTkLabel(frame, text="CPUs:").grid(row=20, column=0, sticky="w", padx=8, pady=2)
+        ctk.CTkLabel(frame, text="CPUs:", font=lf).grid(
+            row=20, column=0, sticky="w", padx=px, pady=py)
         max_cpus = os.cpu_count() or 1
         self.n_cpus_var = ctk.StringVar(value=str(max_cpus))
         cpu_frame = ctk.CTkFrame(frame, fg_color="transparent")
-        cpu_frame.grid(row=20, column=1, padx=4, pady=2, sticky="ew")
+        cpu_frame.grid(row=20, column=1, padx=self._pd(4), pady=py, sticky="ew")
         cpu_frame.grid_columnconfigure(0, weight=1)
         self.cpu_slider = ctk.CTkSlider(
             cpu_frame, from_=1, to=max_cpus, number_of_steps=max(max_cpus - 1, 1),
             command=self._on_cpu_slider,
         )
         self.cpu_slider.set(max_cpus)
-        self.cpu_slider.grid(row=0, column=0, padx=(0, 8), sticky="ew")
-        self.cpu_label_val = ctk.CTkLabel(cpu_frame, text=str(max_cpus), width=40)
+        self.cpu_slider.grid(row=0, column=0, padx=(0, self._pd(8)), sticky="ew")
+        self.cpu_label_val = ctk.CTkLabel(cpu_frame, text=str(max_cpus), width=40, font=lf)
         self.cpu_label_val.grid(row=0, column=1)
 
-        ctk.CTkLabel(frame, text="Chunk size:").grid(row=21, column=0, sticky="w", padx=8, pady=2)
+        ctk.CTkLabel(frame, text="Chunk size:", font=lf).grid(
+            row=21, column=0, sticky="w", padx=px, pady=py)
         self.chunk_var = ctk.StringVar(value="")
-        ctk.CTkEntry(frame, textvariable=self.chunk_var, width=100,
-                     placeholder_text="auto").grid(row=21, column=1, padx=4, pady=2, sticky="w")
+        ctk.CTkEntry(frame, textvariable=self.chunk_var, width=100, font=lf,
+                     placeholder_text="auto").grid(row=21, column=1, padx=self._pd(4), pady=py, sticky="w")
 
         # -----------------------------------------------------------
         # Section: Output
         # -----------------------------------------------------------
-        _section_label(frame, "Output", row=22)
+        self._section_label(frame, "Output", row=22, font=sf)
 
-        ctk.CTkLabel(frame, text="Output directory:").grid(row=23, column=0, sticky="w", padx=8, pady=(6, 2))
+        ctk.CTkLabel(frame, text="Output directory:", font=lf).grid(
+            row=23, column=0, sticky="w", padx=px, pady=py1)
         self.outdir_var = ctk.StringVar(value="cluster_results")
-        ctk.CTkEntry(frame, textvariable=self.outdir_var).grid(
-            row=23, column=1, padx=4, pady=(6, 2), sticky="ew")
-        ctk.CTkButton(frame, text="Browse…", width=90,
-                      command=self._browse_outdir).grid(row=23, column=2, padx=4, pady=(6, 2))
+        ctk.CTkEntry(frame, textvariable=self.outdir_var, font=lf).grid(
+            row=23, column=1, padx=self._pd(4), pady=py1, sticky="ew")
+        ctk.CTkButton(frame, text="Browse…", width=bw, font=lf,
+                      command=self._browse_outdir).grid(row=23, column=2, padx=self._pd(4), pady=py1)
         self._outdir_recent_btn = ctk.CTkButton(
-            frame, text="Recent ▾", width=80,
+            frame, text="Recent ▾", width=rw, font=lf,
             fg_color="transparent", border_color=("gray60", "gray50"), border_width=1,
             command=lambda: self._show_recent_output_menu(self._outdir_recent_btn),
         )
-        self._outdir_recent_btn.grid(row=23, column=3, padx=(0, 4), pady=(6, 2))
+        self._outdir_recent_btn.grid(row=23, column=3, padx=(0, self._pd(4)), pady=py1)
 
-        ctk.CTkLabel(frame, text="PDB write selection:").grid(row=24, column=0, sticky="w", padx=8, pady=2)
+        ctk.CTkLabel(frame, text="PDB write selection:", font=lf).grid(
+            row=24, column=0, sticky="w", padx=px, pady=py)
         self.write_sel_var = ctk.StringVar(value="auto (protein + ligands)")
         ctk.CTkOptionMenu(
-            frame, variable=self.write_sel_var, width=220,
+            frame, variable=self.write_sel_var, width=220, font=lf,
             values=[
                 "auto (protein + ligands)",
                 "not resname WAT HOH TIP3 SOL H2O",
@@ -425,29 +499,36 @@ class ClusterPyApp(ctk.CTk):
                 "all",
                 "protein and not name H*",
             ],
-        ).grid(row=24, column=1, padx=4, pady=2, sticky="w")
+        ).grid(row=24, column=1, padx=self._pd(4), pady=py, sticky="w")
 
-        ctk.CTkLabel(frame, text="Time per frame (ns):").grid(row=25, column=0, sticky="w", padx=8, pady=2)
+        ctk.CTkLabel(frame, text="Time per frame (ns):", font=lf).grid(
+            row=25, column=0, sticky="w", padx=px, pady=py)
         self.time_per_frame_var = ctk.StringVar(value="")
-        ctk.CTkEntry(frame, textvariable=self.time_per_frame_var, width=100,
-                     placeholder_text="optional").grid(row=25, column=1, padx=4, pady=2, sticky="w")
+        ctk.CTkEntry(frame, textvariable=self.time_per_frame_var, width=100, font=lf,
+                     placeholder_text="optional").grid(row=25, column=1, padx=self._pd(4), pady=py, sticky="w")
 
-        _section_label(frame, "Options", row=26)
+        # -----------------------------------------------------------
+        # Section: Options
+        # -----------------------------------------------------------
+        self._section_label(frame, "Options", row=26, font=sf)
 
         self.save_matrix_var = ctk.BooleanVar(value=True)
         ctk.CTkCheckBox(frame, text="Save RMSD distance matrix (.npy) for re-use",
-                        variable=self.save_matrix_var).grid(
-            row=27, column=0, columnspan=3, padx=12, pady=4, sticky="w")
+                        font=lf, variable=self.save_matrix_var).grid(
+            row=27, column=0, columnspan=3, padx=self._pd(12), pady=self._pd(4), sticky="w")
 
         self.gen_plots_var = ctk.BooleanVar(value=True)
         ctk.CTkCheckBox(frame, text="Generate visualisation plots (PCA, dendrogram, timeline, …)",
-                        variable=self.gen_plots_var).grid(
-            row=28, column=0, columnspan=3, padx=12, pady=4, sticky="w")
+                        font=lf, variable=self.gen_plots_var).grid(
+            row=28, column=0, columnspan=3, padx=self._pd(12), pady=self._pd(4), sticky="w")
 
         self.verbose_var = ctk.BooleanVar(value=False)
         ctk.CTkCheckBox(frame, text="Verbose logging (DEBUG level)",
-                        variable=self.verbose_var).grid(
-            row=29, column=0, columnspan=3, padx=12, pady=(4, 16), sticky="w")
+                        font=lf, variable=self.verbose_var).grid(
+            row=29, column=0, columnspan=3, padx=self._pd(12), pady=(self._pd(4), self._pd(12)), sticky="w")
+
+        # Spacer row so the content doesn't stretch awkwardly when the window is tall
+        frame.grid_rowconfigure(30, weight=1)
 
         # Apply initial method visibility
         self._on_method_change("agglomerative")
@@ -462,15 +543,16 @@ class ClusterPyApp(ctk.CTk):
         frame.grid_rowconfigure(1, weight=1)
 
         header = ctk.CTkFrame(frame, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", padx=4, pady=(4, 0))
+        header.grid(row=0, column=0, sticky="ew", padx=self._pd(4), pady=(self._pd(4), 0))
         ctk.CTkLabel(header, text="Pipeline Log",
-                     font=ctk.CTkFont(size=14, weight="bold")).pack(side="left", padx=8)
-        ctk.CTkButton(header, text="Clear", width=60,
-                      command=self._clear_log).pack(side="right", padx=8)
+                     font=ctk.CTkFont(size=self._fs(14), weight="bold")).pack(side="left", padx=self._pd(8))
+        ctk.CTkButton(header, text="Clear", width=self._ht(60), font=ctk.CTkFont(size=self._fs(12)),
+                      command=self._clear_log).pack(side="right", padx=self._pd(8))
 
-        self.log_text = ctk.CTkTextbox(frame, font=ctk.CTkFont(family="Consolas", size=12),
-                                       state="disabled")
-        self.log_text.grid(row=1, column=0, sticky="nsew", padx=6, pady=6)
+        self.log_text = ctk.CTkTextbox(
+            frame, font=ctk.CTkFont(family="Consolas", size=self._fs(12)),
+            state="disabled")
+        self.log_text.grid(row=1, column=0, sticky="nsew", padx=self._pd(6), pady=self._pd(6))
 
     # ===============================================================
     # TAB: Results Viewer
@@ -482,21 +564,24 @@ class ClusterPyApp(ctk.CTk):
         frame.grid_rowconfigure(2, weight=1)   # row 2 = image (row 1 = review banner)
 
         topbar = ctk.CTkFrame(frame, fg_color="transparent")
-        topbar.grid(row=0, column=0, sticky="ew", padx=4, pady=4)
+        topbar.grid(row=0, column=0, sticky="ew", padx=self._pd(4), pady=self._pd(4))
 
         ctk.CTkLabel(topbar, text="View plot:",
-                     font=ctk.CTkFont(size=13)).pack(side="left", padx=8)
+                     font=ctk.CTkFont(size=self._fs(13))).pack(side="left", padx=self._pd(8))
         self.plot_selector = ctk.CTkOptionMenu(
             topbar, width=260,
+            font=ctk.CTkFont(size=self._fs(12)),
             values=["(run pipeline first)"],
             command=self._on_plot_selected,
         )
-        self.plot_selector.pack(side="left", padx=4)
+        self.plot_selector.pack(side="left", padx=self._pd(4))
 
-        ctk.CTkButton(topbar, text="Open output folder", width=140,
-                      command=self._open_output_folder).pack(side="right", padx=8)
-        ctk.CTkButton(topbar, text="Refresh", width=80,
-                      command=self._refresh_results).pack(side="right", padx=4)
+        ctk.CTkButton(topbar, text="Open output folder", width=self._ht(140),
+                      font=ctk.CTkFont(size=self._fs(12)),
+                      command=self._open_output_folder).pack(side="right", padx=self._pd(8))
+        ctk.CTkButton(topbar, text="Refresh", width=self._ht(80),
+                      font=ctk.CTkFont(size=self._fs(12)),
+                      command=self._refresh_results).pack(side="right", padx=self._pd(4))
 
         # --- Dendrogram review banner (row 1, hidden until needed) ----------
         self._review_banner = ctk.CTkFrame(
@@ -511,34 +596,36 @@ class ClusterPyApp(ctk.CTk):
         self._review_banner_label = ctk.CTkLabel(
             self._review_banner,
             text="Dendrogram ready — set clusters or RMSD threshold, then click Continue",
-            font=ctk.CTkFont(size=13, weight="bold"),
+            font=ctk.CTkFont(size=self._fs(13), weight="bold"),
             text_color=("#a8d5b5", "#a8d5b5"),
         )
-        self._review_banner_label.grid(row=0, column=0, columnspan=7, padx=14, pady=(10, 4), sticky="w")
+        self._review_banner_label.grid(
+            row=0, column=0, columnspan=7,
+            padx=self._pd(14), pady=(self._pd(8), self._pd(4)), sticky="w")
 
         ctk.CTkLabel(
             self._review_banner, text="Clusters:",
-            font=ctk.CTkFont(size=12),
-        ).grid(row=1, column=0, padx=(14, 2), pady=(4, 10), sticky="w")
+            font=ctk.CTkFont(size=self._fs(12)),
+        ).grid(row=1, column=0, padx=(self._pd(14), self._pd(2)), pady=(self._pd(4), self._pd(8)), sticky="w")
 
         self.dendro_n_entry = ctk.CTkEntry(
             self._review_banner, width=72,
-            font=ctk.CTkFont(size=12),
+            font=ctk.CTkFont(size=self._fs(12)),
         )
-        self.dendro_n_entry.grid(row=1, column=1, padx=(0, 10), pady=(4, 10), sticky="w")
+        self.dendro_n_entry.grid(row=1, column=1, padx=(0, self._pd(10)), pady=(self._pd(4), self._pd(8)), sticky="w")
         self.dendro_n_entry.bind("<Return>", lambda *_: self._on_n_entry_return())
         self.dendro_n_entry.bind("<FocusOut>", lambda *_: self._on_n_clusters_changed())
 
         ctk.CTkLabel(
             self._review_banner, text="RMSD threshold (Å):",
-            font=ctk.CTkFont(size=12),
-        ).grid(row=1, column=2, padx=(0, 2), pady=(4, 10), sticky="w")
+            font=ctk.CTkFont(size=self._fs(12)),
+        ).grid(row=1, column=2, padx=(0, self._pd(2)), pady=(self._pd(4), self._pd(8)), sticky="w")
 
         self.dendro_rmsd_entry = ctk.CTkEntry(
             self._review_banner, width=90,
-            font=ctk.CTkFont(size=12),
+            font=ctk.CTkFont(size=self._fs(12)),
         )
-        self.dendro_rmsd_entry.grid(row=1, column=3, padx=(0, 10), pady=(4, 10), sticky="w")
+        self.dendro_rmsd_entry.grid(row=1, column=3, padx=(0, self._pd(10)), pady=(self._pd(4), self._pd(8)), sticky="w")
         self.dendro_rmsd_entry.bind("<Return>", lambda *_: self._on_rmsd_entry_return())
         self.dendro_rmsd_entry.bind("<FocusOut>", lambda *_: self._on_rmsd_changed())
 
@@ -547,36 +634,58 @@ class ClusterPyApp(ctk.CTk):
             row=1, column=4, sticky="ew")
 
         self._regen_btn = ctk.CTkButton(
-            self._review_banner, text="Regenerate plots", width=140,
+            self._review_banner, text="Regenerate plots", width=self._ht(140),
             command=self._on_unified_regenerate,
             fg_color="transparent",
             border_color=("gray60", "gray50"), border_width=1,
-            font=ctk.CTkFont(size=12),
+            font=ctk.CTkFont(size=self._fs(12)),
             state="disabled",
         )
-        self._regen_btn.grid(row=1, column=5, padx=8, pady=(4, 10))
+        self._regen_btn.grid(row=1, column=5, padx=self._pd(8), pady=(self._pd(4), self._pd(8)))
 
         self._continue_btn = ctk.CTkButton(
-            self._review_banner, text="Continue  →", width=160,
+            self._review_banner, text="Continue  →", width=self._ht(160),
             command=self._on_unified_continue,
             fg_color=("#2fa572", "#2fa572"),
             hover_color=("#248a5e", "#248a5e"),
-            font=ctk.CTkFont(size=13, weight="bold"),
+            font=ctk.CTkFont(size=self._fs(13), weight="bold"),
         )
-        self._continue_btn.grid(row=1, column=6, padx=(4, 14), pady=(4, 10))
+        self._continue_btn.grid(row=1, column=6, padx=(self._pd(4), self._pd(14)), pady=(self._pd(4), self._pd(8)))
 
         # --- Image viewer (row 2) -------------------------------------------
         self.image_label = ctk.CTkLabel(frame,
                                         text="Run the pipeline to see results here.",
-                                        font=ctk.CTkFont(size=14))
-        self.image_label.grid(row=2, column=0, sticky="nsew", padx=10, pady=10)
+                                        font=ctk.CTkFont(size=self._fs(14)))
+        self.image_label.grid(row=2, column=0, sticky="nsew", padx=self._pd(10), pady=self._pd(10))
         self.image_label.bind("<Configure>", self._on_results_resize)
 
-        self.summary_text = ctk.CTkTextbox(frame, height=110,
-                                           font=ctk.CTkFont(family="Consolas", size=11),
-                                           state="disabled")
-        self.summary_text.grid(row=3, column=0, sticky="ew", padx=10, pady=(0, 10))
+        self.summary_text = ctk.CTkTextbox(
+            frame, height=self._ht(110),
+            font=ctk.CTkFont(family="Consolas", size=self._fs(11)),
+            state="disabled")
+        self.summary_text.grid(row=3, column=0, sticky="ew", padx=self._pd(10), pady=(0, self._pd(10)))
 
+
+    # ---------------------------------------------------------------
+    # Helpers for section/hint labels (use instance for scaling)
+    # ---------------------------------------------------------------
+    def _section_label(self, parent, text: str, row: int,
+                       font: Optional[ctk.CTkFont] = None):
+        if font is None:
+            font = ctk.CTkFont(size=self._fs(14), weight="bold")
+        lbl = ctk.CTkLabel(parent, text=text, font=font)
+        lbl.grid(row=row, column=0, columnspan=3, padx=self._pd(8),
+                 pady=(self._pd(10), self._pd(2)), sticky="w")
+
+    def _hint_label(self, parent, text: str) -> ctk.CTkLabel:
+        # NOTE: Do NOT bind <Configure> on CTkLabel to update wraplength dynamically.
+        # CTkLabel.configure(wraplength=...) can cause infinite resize oscillation.
+        return ctk.CTkLabel(
+            parent, text=text,
+            text_color="gray50",
+            font=ctk.CTkFont(size=self._fs(11)),
+            wraplength=400, justify="left",
+        )
 
     # ---------------------------------------------------------------
     # File browsing callbacks
@@ -746,7 +855,7 @@ class ClusterPyApp(ctk.CTk):
         thread.start()
 
     def _build_argv(self):
-        """Translate GUI fields to a list[str] matching clusterpy.cli.main(argv)."""
+        """Translate GUI fields to a list[str] matching rmsd_cluster.cli.main(argv)."""
         argv = []
 
         matrix_path = self.matrix_var.get().strip()
@@ -868,7 +977,7 @@ class ClusterPyApp(ctk.CTk):
         root_logger.setLevel(logging.DEBUG if self.verbose_var.get() else logging.INFO)
 
         try:
-            from clusterpy_v1_1.cli import main as cli_main
+            from .cli import main as cli_main
             self._log_queue.put(self._format_argv_for_log(argv))
             self._output_dir = self.outdir_var.get().strip() or "cluster_results"
             cli_main(
@@ -965,7 +1074,7 @@ class ClusterPyApp(ctk.CTk):
         self._regen_btn.configure(state="disabled")
 
         # Show the review banner at row 1 of the results tab
-        self._review_banner.grid(row=1, column=0, padx=10, pady=(0, 4), sticky="ew")
+        self._review_banner.grid(row=1, column=0, padx=self._pd(10), pady=(0, self._pd(4)), sticky="ew")
 
         self._show_tab("results")
         self._update_status_bar(
@@ -1284,7 +1393,7 @@ class ClusterPyApp(ctk.CTk):
         self._regen_btn.configure(state="normal")
 
         # Ensure the green banner is visible (it may not be if no dendrogram phase)
-        self._review_banner.grid(row=1, column=0, padx=10, pady=(0, 4), sticky="ew")
+        self._review_banner.grid(row=1, column=0, padx=self._pd(10), pady=(0, self._pd(4)), sticky="ew")
 
         self._update_status_bar(
             "Review plots — adjust clusters or click 'Continue to export'", 0.88
@@ -1403,38 +1512,12 @@ class ClusterPyApp(ctk.CTk):
 
 
 # ===================================================================
-# Helper widgets
-# ===================================================================
-
-def _section_label(parent, text: str, row: int):
-    lbl = ctk.CTkLabel(
-        parent, text=text,
-        font=ctk.CTkFont(size=14, weight="bold"),
-    )
-    lbl.grid(row=row, column=0, columnspan=3, padx=8, pady=(14, 2), sticky="w")
-
-
-def _hint_label(parent, text: str) -> ctk.CTkLabel:
-    """Create a grey hint/tip label with a comfortable static wraplength."""
-    # NOTE: Do NOT bind <Configure> on CTkLabel to update wraplength dynamically.
-    # CTkLabel.configure(wraplength=...) internally resizes its canvas (±1 px due
-    # to DPI scaling), which re-fires <Configure> with a slightly different width,
-    # keeping the equality guard from ever stabilising → infinite oscillation loop.
-    # A static 400 px wraplength fits cleanly at the 780 px minimum window width.
-    return ctk.CTkLabel(
-        parent, text=text,
-        text_color="gray50", font=ctk.CTkFont(size=11),
-        wraplength=400, justify="left",
-    )
-
-
-# ===================================================================
 # Entry point
 # ===================================================================
 
 def launch_gui():
-    """Launch the ClusterPy GUI."""
-    app = ClusterPyApp()
+    """Launch the RMSD_Cluster GUI."""
+    app = RMSDClusterApp()
     app.mainloop()
 
 

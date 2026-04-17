@@ -1,5 +1,5 @@
 """
-cli.py - Command-line interface for ClusterPy.
+cli.py - Command-line interface for RMSD_Cluster.
 
 Orchestrates the full pipeline:
   1.  Load PSF / DCD trajectory (MDAnalysis)
@@ -29,14 +29,14 @@ from .clustering import (
 from .export import export_centroids, export_assignments, export_summary
 from .visualization import generate_all_plots
 
-logger = logging.getLogger("clusterpy")
+logger = logging.getLogger("rmsd_cluster")
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="clusterpy",
+        prog="rmsd_cluster",
         description=(
-            "ClusterPy — Parallel clustering of MD trajectory frames by "
+            "RMSD_Cluster — Parallel clustering of MD trajectory frames by "
             "structural similarity (RMSD) for cryptic-pocket discovery."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -44,21 +44,21 @@ def build_parser() -> argparse.ArgumentParser:
 Examples
 --------
   # Basic run with 10 clusters on 72 CPUs
-  python -m clusterpy --psf system.psf --dcd traj.dcd \\
+  python -m rmsd_cluster --psf system.psf --dcd traj.dcd \\
       --n-clusters 10 --n-cpus 72
 
   # Multiple DCD files, DBSCAN clustering
-  python -m clusterpy --psf system.psf \\
+  python -m rmsd_cluster --psf system.psf \\
       --dcd prod1.dcd prod2.dcd prod3.dcd \\
       --method dbscan --eps 1.5 --min-samples 20 --n-cpus 72
 
   # K-Medoids, backbone atoms, save distance matrix for re-use
-  python -m clusterpy --psf system.psf --dcd traj.dcd \\
+  python -m rmsd_cluster --psf system.psf --dcd traj.dcd \\
       --method kmedoids --n-clusters 15 \\
       --atom-selection "backbone" --save-matrix --n-cpus 72
 
   # Re-cluster from a cached distance matrix (skip trajectory loading)
-  python -m clusterpy --load-matrix cluster_results/rmsd_matrix.npy \\
+  python -m rmsd_cluster --load-matrix cluster_results/rmsd_matrix.npy \\
       --method agglomerative --n-clusters 20
         """,
     )
@@ -173,14 +173,14 @@ Examples
         help="Enable DEBUG-level logging.",
     )
     p.add_argument(
-        "--version", action="version", version=f"ClusterPy {__version__}",
+        "--version", action="version", version=f"RMSD_Cluster {__version__}",
     )
 
     return p
 
 
 def main(argv=None, *, on_progress=None, on_dendrogram_ready=None, on_plots_ready=None) -> None:
-    """Run the ClusterPy pipeline.
+    """Run the RMSD_Cluster pipeline.
 
     Parameters
     ----------

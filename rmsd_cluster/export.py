@@ -166,7 +166,7 @@ def export_summary(
 
     with open(txt_path, "w", encoding="utf-8") as f:
         f.write("=" * 60 + "\n")
-        f.write("ClusterPy -- MD Trajectory Clustering Summary\n")
+        f.write("RMSD_Cluster -- MD Trajectory Clustering Summary\n")
         f.write("=" * 60 + "\n\n")
         f.write(result.summary())
         f.write("\n")
