@@ -699,6 +699,7 @@ class RMSDClusterApp(ctk.CTk):
         )
         if path:
             self.psf_var.set(path)
+            settings.add_recent("psf", path)
             settings.add_recent_input_dir(str(Path(path).parent))
 
     def _browse_dcd(self):
@@ -709,7 +710,9 @@ class RMSDClusterApp(ctk.CTk):
             initialdir=recent_dirs[0] if recent_dirs else "",
         )
         if paths:
-            self.dcd_var.set("; ".join(paths))
+            joined = "; ".join(paths)
+            self.dcd_var.set(joined)
+            settings.add_recent("dcd", joined)
             settings.add_recent_input_dir(str(Path(paths[0]).parent))
 
     def _browse_matrix(self):
@@ -721,6 +724,7 @@ class RMSDClusterApp(ctk.CTk):
         )
         if path:
             self.matrix_var.set(path)
+            settings.add_recent("matrix", path)
             settings.add_recent_input_dir(str(Path(path).parent))
 
     def _browse_outdir(self):
@@ -731,6 +735,7 @@ class RMSDClusterApp(ctk.CTk):
         )
         if path:
             self.outdir_var.set(path)
+            settings.add_recent("outdir", path)
             settings.add_recent_output_dir(path)
 
     # ---------------------------------------------------------------
@@ -1196,59 +1201,29 @@ class RMSDClusterApp(ctk.CTk):
     # ---------------------------------------------------------------
 
     def _show_recent_input_menu(self, btn, target_var: ctk.StringVar):
-        """Post a dropdown of recent input directories; selecting one opens
-        the file browser starting from that directory."""
-        dirs = settings.get_recent_input_dirs()
-        if not dirs:
-            messagebox.showinfo("No recent directories",
-                                "No recently used input directories found.")
+        """Post a dropdown of recent files; selecting one directly populates the field."""
+        key = "dcd" if target_var is self.dcd_var else "psf"
+        recent = settings.get_recent(key)
+        if not recent:
+            messagebox.showinfo("No recent files",
+                                f"No recently used {key.upper()} files found.")
             return
         menu = tk.Menu(self, tearoff=0)
-        for d in dirs:
-            menu.add_command(
-                label=d,
-                command=lambda d=d: self._open_file_from_dir(d, target_var),
-            )
+        for p in recent:
+            menu.add_command(label=p, command=lambda p=p: target_var.set(p))
         x = btn.winfo_rootx()
         y = btn.winfo_rooty() + btn.winfo_height()
         menu.tk_popup(x, y)
 
-    def _open_file_from_dir(self, directory: str, target_var: ctk.StringVar):
-        """Open a file dialog starting in *directory* and populate *target_var*."""
-        is_dcd = target_var is self.dcd_var
-        if is_dcd:
-            paths = filedialog.askopenfilenames(
-                title="Select DCD trajectory file(s)",
-                filetypes=[("DCD files", "*.dcd"), ("All files", "*.*")],
-                initialdir=directory,
-            )
-            if paths:
-                target_var.set("; ".join(paths))
-                settings.add_recent_input_dir(str(Path(paths[0]).parent))
-        else:
-            filetypes = (
-                [("PSF files", "*.psf"), ("All files", "*.*")]
-                if target_var is self.psf_var
-                else [("NumPy arrays", "*.npy"), ("All files", "*.*")]
-            )
-            path = filedialog.askopenfilename(
-                title="Select file",
-                filetypes=filetypes,
-                initialdir=directory,
-            )
-            if path:
-                target_var.set(path)
-                settings.add_recent_input_dir(str(Path(path).parent))
-
     def _show_recent_output_menu(self, btn):
         """Post a dropdown of recent output directories; selecting sets outdir_var."""
-        dirs = settings.get_recent_output_dirs()
-        if not dirs:
+        recent = settings.get_recent("outdir")
+        if not recent:
             messagebox.showinfo("No recent directories",
                                 "No recently used output directories found.")
             return
         menu = tk.Menu(self, tearoff=0)
-        for d in dirs:
+        for d in recent:
             menu.add_command(label=d, command=lambda d=d: self.outdir_var.set(d))
         x = btn.winfo_rootx()
         y = btn.winfo_rooty() + btn.winfo_height()

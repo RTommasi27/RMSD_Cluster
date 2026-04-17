@@ -862,40 +862,49 @@ class RMSDClusterApp(tk.Tk):
         self.cpu_label_val.configure(text=str(n))
 
     def _browse_file(self, var, title, filetypes):
+        recent_dirs = settings.get_recent_input_dirs()
         path = filedialog.askopenfilename(
-            title=f"Select {title}", filetypes=[(title, filetypes)])
+            title=f"Select {title}",
+            filetypes=[(title, filetypes), ("All files", "*.*")],
+            initialdir=recent_dirs[0] if recent_dirs else None,
+        )
         if path:
             var.set(path)
-            self._add_recent(title.lower(), path)
+            settings.add_recent(title.lower(), path)
+            settings.add_recent_input_dir(str(Path(path).parent))
 
     def _browse_files(self, var, title, filetypes):
+        recent_dirs = settings.get_recent_input_dirs()
         paths = filedialog.askopenfilenames(
-            title=f"Select {title} file(s)", filetypes=[(title, filetypes)])
+            title=f"Select {title} file(s)",
+            filetypes=[(title, filetypes), ("All files", "*.*")],
+            initialdir=recent_dirs[0] if recent_dirs else None,
+        )
         if paths:
-            var.set(" ".join(paths))
-            for p in paths:
-                self._add_recent(title.lower(), p)
+            joined = "; ".join(paths)
+            var.set(joined)
+            settings.add_recent(title.lower(), joined)
+            settings.add_recent_input_dir(str(Path(paths[0]).parent))
 
     def _browse_directory(self, var):
-        path = filedialog.askdirectory(title="Select output directory")
+        recent_dirs = settings.get_recent_output_dirs()
+        path = filedialog.askdirectory(
+            title="Select output directory",
+            initialdir=recent_dirs[0] if recent_dirs else None,
+        )
         if path:
             var.set(path)
-            self._add_recent('outdir', path)
-
-    def _add_recent(self, key, path):
-        if hasattr(settings, 'add_recent'):
-            settings.add_recent(key, path)
+            settings.add_recent('outdir', path)
+            settings.add_recent_output_dir(path)
 
     def _show_recent(self, key, var):
-        if not hasattr(settings, 'get_recent'):
-            messagebox.showinfo("Recent Files", "Recent files feature not available.")
-            return
         recent = settings.get_recent(key)
         if not recent:
-            messagebox.showinfo("Recent Files", f"No recent {key} files.")
+            messagebox.showinfo("No recent files",
+                                f"No recently used {key.upper()} files found.")
             return
         menu = tk.Menu(self, tearoff=0, bg=COLORS['bg_input'], fg=COLORS['fg'])
-        for path in recent[:10]:
+        for path in recent:
             menu.add_command(label=path, command=lambda p=path: var.set(p))
         menu.post(self.winfo_pointerx(), self.winfo_pointery())
 

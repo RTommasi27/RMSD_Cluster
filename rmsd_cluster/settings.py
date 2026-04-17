@@ -35,8 +35,20 @@ def _add_to_recent(key: str, path: str) -> None:
     _save(data)
 
 
+def add_recent(key: str, path: str) -> None:
+    """Store a recently used path (or ';'-joined path set) under *key*."""
+    _add_to_recent(key, path)
+
+
 def get_recent(key: str) -> list:
-    return [p for p in _load().get(key, []) if Path(p).exists()]
+    """Return recent entries for *key*, filtering out entries whose first path
+    no longer exists (handles both single paths and '; '-joined DCD sets)."""
+    result = []
+    for p in _load().get(key, []):
+        first = p.split(";")[0].strip()
+        if Path(first).exists():
+            result.append(p)
+    return result
 
 
 # --- Public API ---
