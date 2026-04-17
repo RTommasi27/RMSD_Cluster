@@ -16,15 +16,17 @@ from PyInstaller.utils.hooks import collect_all
 # ---------------------------------------------------------------------------
 mda_datas,  mda_bins,  mda_hidden  = collect_all('MDAnalysis')
 mpl_datas,  mpl_bins,  mpl_hidden  = collect_all('matplotlib')
+pmd_datas,  pmd_bins,  pmd_hidden  = collect_all('parmed')
 
 a = Analysis(
     ['launch_gui.py'],
     pathex=[],
-    binaries=mda_bins + mpl_bins,
-    datas=mda_datas + mpl_datas,
+    binaries=mda_bins + mpl_bins + pmd_bins,
+    datas=mda_datas + mpl_datas + pmd_datas,
     hiddenimports=[
         *mda_hidden,
         *mpl_hidden,
+        *pmd_hidden,
 
         # scipy — dynamically loaded sub-modules
         'scipy.cluster.hierarchy',
