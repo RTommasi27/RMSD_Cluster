@@ -51,6 +51,21 @@ def get_recent(key: str) -> list:
     return result
 
 
+def get_recent_dir(key: str) -> str:
+    """Return the most recently used directory for *key*, or ''.
+
+    For file keys (psf, dcd, matrix): returns the parent directory of the
+    most recent file.  For directory keys (outdir): returns the path itself.
+    """
+    recent = get_recent(key)
+    if not recent:
+        return ""
+    first = recent[0].split(";")[0].strip()
+    p = Path(first)
+    candidate = p if p.is_dir() else p.parent
+    return str(candidate) if candidate.exists() else ""
+
+
 # --- Public API ---
 
 def add_recent_input_dir(path: str) -> None:

@@ -862,39 +862,38 @@ class RMSDClusterApp(tk.Tk):
         self.cpu_label_val.configure(text=str(n))
 
     def _browse_file(self, var, title, filetypes):
-        recent_dirs = settings.get_recent_input_dirs()
+        key = title.lower()
         path = filedialog.askopenfilename(
             title=f"Select {title}",
             filetypes=[(title, filetypes), ("All files", "*.*")],
-            initialdir=recent_dirs[0] if recent_dirs else None,
+            initialdir=settings.get_recent_dir(key) or None,
         )
         if path:
             var.set(path)
-            settings.add_recent(title.lower(), path)
+            settings.add_recent(key, path)
             settings.add_recent_input_dir(str(Path(path).parent))
 
     def _browse_files(self, var, title, filetypes):
-        recent_dirs = settings.get_recent_input_dirs()
+        key = title.lower()
         paths = filedialog.askopenfilenames(
             title=f"Select {title} file(s)",
             filetypes=[(title, filetypes), ("All files", "*.*")],
-            initialdir=recent_dirs[0] if recent_dirs else None,
+            initialdir=settings.get_recent_dir(key) or None,
         )
         if paths:
             joined = "; ".join(paths)
             var.set(joined)
-            settings.add_recent(title.lower(), joined)
+            settings.add_recent(key, joined)
             settings.add_recent_input_dir(str(Path(paths[0]).parent))
 
     def _browse_directory(self, var):
-        recent_dirs = settings.get_recent_output_dirs()
         path = filedialog.askdirectory(
             title="Select output directory",
-            initialdir=recent_dirs[0] if recent_dirs else None,
+            initialdir=settings.get_recent_dir("outdir") or None,
         )
         if path:
             var.set(path)
-            settings.add_recent('outdir', path)
+            settings.add_recent("outdir", path)
             settings.add_recent_output_dir(path)
 
     def _show_recent(self, key, var):

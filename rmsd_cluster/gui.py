@@ -691,11 +691,10 @@ class RMSDClusterApp(ctk.CTk):
     # File browsing callbacks
     # ---------------------------------------------------------------
     def _browse_psf(self):
-        recent_dirs = settings.get_recent_input_dirs()
         path = filedialog.askopenfilename(
             title="Select PSF topology file",
             filetypes=[("PSF files", "*.psf"), ("All files", "*.*")],
-            initialdir=recent_dirs[0] if recent_dirs else "",
+            initialdir=settings.get_recent_dir("psf") or "",
         )
         if path:
             self.psf_var.set(path)
@@ -703,11 +702,10 @@ class RMSDClusterApp(ctk.CTk):
             settings.add_recent_input_dir(str(Path(path).parent))
 
     def _browse_dcd(self):
-        recent_dirs = settings.get_recent_input_dirs()
         paths = filedialog.askopenfilenames(
             title="Select DCD trajectory file(s)",
             filetypes=[("DCD files", "*.dcd"), ("All files", "*.*")],
-            initialdir=recent_dirs[0] if recent_dirs else "",
+            initialdir=settings.get_recent_dir("dcd") or "",
         )
         if paths:
             joined = "; ".join(paths)
@@ -716,11 +714,10 @@ class RMSDClusterApp(ctk.CTk):
             settings.add_recent_input_dir(str(Path(paths[0]).parent))
 
     def _browse_matrix(self):
-        recent_dirs = settings.get_recent_input_dirs()
         path = filedialog.askopenfilename(
             title="Select cached RMSD matrix",
             filetypes=[("NumPy arrays", "*.npy"), ("All files", "*.*")],
-            initialdir=recent_dirs[0] if recent_dirs else "",
+            initialdir=settings.get_recent_dir("matrix") or "",
         )
         if path:
             self.matrix_var.set(path)
@@ -728,10 +725,9 @@ class RMSDClusterApp(ctk.CTk):
             settings.add_recent_input_dir(str(Path(path).parent))
 
     def _browse_outdir(self):
-        recent_dirs = settings.get_recent_output_dirs()
         path = filedialog.askdirectory(
             title="Select output directory",
-            initialdir=recent_dirs[0] if recent_dirs else "",
+            initialdir=settings.get_recent_dir("outdir") or "",
         )
         if path:
             self.outdir_var.set(path)
